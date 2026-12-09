@@ -1,6 +1,7 @@
 
 package com.example.bakerybuddy
 
+import android.app.Activity
 import android.content.ContentValues
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
@@ -14,6 +15,7 @@ import java.util.Locale
 
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
@@ -466,6 +468,8 @@ fun BakeryApp(db: BakeryDb) {
     var menu by remember { mutableStateOf(false) }
 
     var showCustomer by remember { mutableStateOf(false) }
+    var showInlineCustomer by remember { mutableStateOf(false) }
+    var newlyAddedCustomerId by remember { mutableLongStateOf(-1L) }
     var editCustomer by remember { mutableStateOf<Customer?>(null) }
 
     var showProduct by remember { mutableStateOf(false) }
@@ -479,6 +483,18 @@ fun BakeryApp(db: BakeryDb) {
     var backupMessage by remember { mutableStateOf("") }
 
     val context = LocalContext.current
+
+    BackHandler(
+        enabled = !showWeek && !showOrder && !showCustomer &&
+            !showInlineCustomer && !showProduct && !menu
+    ) {
+        if (page != Page.HOME) {
+            page = Page.HOME
+            selectedWeek = null
+        } else {
+            (context as? Activity)?.finish()
+        }
+    }
 
     val current = remember(refresh) { db.currentWeek() }
     val week = selectedWeek ?: current
@@ -608,7 +624,9 @@ fun BakeryApp(db: BakeryDb) {
                     Page.ORDERS -> OrdersScreen(
                         week,
                         orders,
-                        { showOrder = true },
+                        {
+                            if (week == null) showWeek = true else showOrder = true
+                        },
                         {
                             editOrder = it
                             showOrder = true
@@ -710,6 +728,7 @@ fun BakeryApp(db: BakeryDb) {
                 week?.let { db.weekProducts(it.id) } ?: emptyList(),
                 editOrder,
                 editOrder?.let { db.orderItems(it.id) } ?: emptyMap(),
+                newlyAddedCustomerId,
                 { customer, paid, items ->
                     if (week != null) {
                         if (editOrder == null) {
@@ -725,7 +744,20 @@ fun BakeryApp(db: BakeryDb) {
                 {
                     showOrder = false
                     editOrder = null
-                }
+                },
+                { showInlineCustomer = true }
+            )
+        }
+
+        if (showInlineCustomer) {
+            CustomerDialog(
+                null,
+                { name, phone ->
+                    newlyAddedCustomerId = db.addCustomer(name, phone)
+                    showInlineCustomer = false
+                    changed()
+                },
+                { showInlineCustomer = false }
             )
         }
     }
@@ -1010,13 +1042,14 @@ private fun OrdersScreen(
             week?.let { "${it.start} – ${it.end}" }
                 ?: "Create a week before adding orders",
             onAdd,
-            week == null
+            false,
+            if (week == null) "Create Week" else "Add"
         )
 
         if (week == null) {
             EmptyMessage(
                 "No active week",
-                "Start a new week and choose the products she plans to offer"
+                "Tap Create Week above to choose the products on offer and choose the products on offer"
             )
         } else if (rows.isEmpty()) {
             EmptyMessage("No orders yet", "Add the first customer order")
@@ -1291,7 +1324,8 @@ private fun Header(
     title: String,
     subtitle: String,
     onAdd: () -> Unit,
-    disabled: Boolean = false
+    disabled: Boolean = false,
+    actionLabel: String = "Add"
 ) {
     Row(
         Modifier
@@ -1314,7 +1348,7 @@ private fun Header(
             enabled = !disabled
         ) {
             Icon(Icons.Default.Add, null)
-            Text("Add")
+            Text(actionLabel)
         }
     }
 }
@@ -1463,67 +1497,71 @@ private fun ProductDialog(
     )
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun WeekDialog(
     products: List<Product>,
     onSave: (String, String, List<Long>) -> Unit,
     onDismiss: () -> Unit
 ) {
-    var start by remember {
-        mutableStateOf(
-            SimpleDateFormat(
-                "dd MMM yyyy",
-                Locale.getDefault()
-            ).format(Date())
-        )
-    }
-
-    var end by remember { mutableStateOf("") }
+    val dateFormat = remember { SimpleDateFormat("dd MMM yyyy", Locale.getDefault()) }
+    val today = remember { System.currentTimeMillis() }
+    var startMillis by remember { mutableLongStateOf(today) }
+    var endMillis by remember { mutableLongStateOf(today + 7L * 24L * 60L * 60L * 1000L) }
+    var showStartPicker by remember { mutableStateOf(false) }
+    var showEndPicker by remember { mutableStateOf(false) }
     val chosen = remember { mutableStateListOf<Long>() }
 
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Start New Week") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                OutlinedTextField(
-                    value = start,
-                    onValueChange = { start = it },
-                    label = { Text("Start date") },
-                    singleLine = true
-                )
+            Column(
+                modifier = Modifier.heightIn(max = 520.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedButton(
+                    onClick = { showStartPicker = true },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Icon(Icons.Default.CalendarToday, null)
+                    Spacer(Modifier.width(8.dp))
+                    Text("Start: ${dateFormat.format(Date(startMillis))}")
+                }
 
-                OutlinedTextField(
-                    value = end,
-                    onValueChange = { end = it },
-                    label = { Text("End date") },
-                    singleLine = true
-                )
+                OutlinedButton(
+                    onClick = { showEndPicker = true },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Icon(Icons.Default.Event, null)
+                    Spacer(Modifier.width(8.dp))
+                    Text("End: ${dateFormat.format(Date(endMillis))}")
+                }
 
                 Text(
-                    "Select the products offered this week",
-                    fontWeight = FontWeight.SemiBold
+                    "The end date is set to 7 days after the start date. You can change it if needed.",
+                    color = Toast,
+                    fontSize = 12.sp
                 )
 
+                HorizontalDivider(color = Pale)
+                Text("Select the products offered this week", fontWeight = FontWeight.SemiBold)
+
                 if (products.isEmpty()) {
-                    Text(
-                        "Add products in Product List first",
-                        color = Toast
-                    )
+                    Text("Add products in Product List first", color = Toast)
                 } else {
-                    products.forEach { product ->
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Checkbox(
-                                checked = chosen.contains(product.id),
-                                onCheckedChange = { checked ->
-                                    if (checked) {
-                                        chosen.add(product.id)
-                                    } else {
-                                        chosen.remove(product.id)
+                    Column(Modifier.heightIn(max = 220.dp)) {
+                        products.forEach { product ->
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Checkbox(
+                                    checked = chosen.contains(product.id),
+                                    onCheckedChange = { checked ->
+                                        if (checked) chosen.add(product.id)
+                                        else chosen.remove(product.id)
                                     }
-                                }
-                            )
-                            Text(product.name)
+                                )
+                                Text(product.name)
+                            }
                         }
                     }
                 }
@@ -1532,21 +1570,60 @@ private fun WeekDialog(
         confirmButton = {
             TextButton(
                 onClick = {
-                    onSave(start, end, chosen.toList())
+                    onSave(
+                        dateFormat.format(Date(startMillis)),
+                        dateFormat.format(Date(endMillis)),
+                        chosen.toList()
+                    )
                 },
-                enabled = start.isNotBlank() &&
-                    end.isNotBlank() &&
-                    chosen.isNotEmpty()
+                enabled = endMillis >= startMillis && chosen.isNotEmpty()
             ) {
                 Text("Create Week")
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Cancel")
-            }
+            TextButton(onClick = onDismiss) { Text("Cancel") }
         }
     )
+
+    if (showStartPicker) {
+        val pickerState = rememberDatePickerState(initialSelectedDateMillis = startMillis)
+        DatePickerDialog(
+            onDismissRequest = { showStartPicker = false },
+            confirmButton = {
+                TextButton(onClick = {
+                    pickerState.selectedDateMillis?.let { selected ->
+                        startMillis = selected
+                        endMillis = selected + 7L * 24L * 60L * 60L * 1000L
+                    }
+                    showStartPicker = false
+                }) { Text("Select") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showStartPicker = false }) { Text("Cancel") }
+            }
+        ) {
+            DatePicker(state = pickerState)
+        }
+    }
+
+    if (showEndPicker) {
+        val pickerState = rememberDatePickerState(initialSelectedDateMillis = endMillis)
+        DatePickerDialog(
+            onDismissRequest = { showEndPicker = false },
+            confirmButton = {
+                TextButton(onClick = {
+                    pickerState.selectedDateMillis?.let { endMillis = it }
+                    showEndPicker = false
+                }) { Text("Select") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showEndPicker = false }) { Text("Cancel") }
+            }
+        ) {
+            DatePicker(state = pickerState)
+        }
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -1556,8 +1633,10 @@ private fun OrderDialog(
     products: List<Product>,
     existing: OrderRow?,
     initial: Map<Long, Pair<String, Int>>,
+    newlyAddedCustomerId: Long,
     onSave: (Long, Boolean, Map<Long, Pair<String, Int>>) -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    onAddCustomer: () -> Unit
 ) {
     var customerId by remember {
         mutableLongStateOf(
@@ -1577,6 +1656,10 @@ private fun OrderDialog(
 
     var customerExpanded by remember { mutableStateOf(false) }
 
+    LaunchedEffect(newlyAddedCustomerId) {
+        if (newlyAddedCustomerId > 0L) customerId = newlyAddedCustomerId
+    }
+
     AlertDialog(
         onDismissRequest = onDismiss,
         title = {
@@ -1588,7 +1671,7 @@ private fun OrderDialog(
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 if (customers.isEmpty()) {
-                    Text("Add a customer first", color = Toast)
+                    Text("No customers yet. Add one below.", color = Toast)
                 } else {
                     ExposedDropdownMenuBox(
                         expanded = customerExpanded,
@@ -1630,6 +1713,15 @@ private fun OrderDialog(
                             }
                         }
                     }
+                }
+
+                TextButton(
+                    onClick = onAddCustomer,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Icon(Icons.Default.PersonAdd, null)
+                    Spacer(Modifier.width(6.dp))
+                    Text("Add a new customer")
                 }
 
                 Text(
