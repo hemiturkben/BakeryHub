@@ -199,7 +199,81 @@ private enum class Page(val label:String) { HOME("Home"), ORDERS("Weekly Orders"
 
 @Composable private fun CustomerDialog(existing:Customer?,onSave:(String,String)->Unit,onDismiss:()->Unit) { var name by remember { mutableStateOf(existing?.name?:"") }; var phone by remember { mutableStateOf(existing?.phone?:"") }; AlertDialog(onDismissRequest=onDismiss,title={Text(if(existing==null) "Add Customer" else "Edit Customer")},text={Column(verticalArrangement=Arrangement.spacedBy(8.dp)) { OutlinedTextField(name,{name=it},label={Text("Customer name")},singleLine=true); OutlinedTextField(phone,{phone=it},label={Text("Mobile number")},singleLine=true,keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Phone)) }},confirmButton={TextButton(onClick={onSave(name,phone)},enabled=name.isNotBlank()&&phone.isNotBlank()){Text("Save")}},dismissButton={TextButton(onClick=onDismiss){Text("Cancel")}}) }
 @Composable private fun ProductDialog(existing:Product?,onSave:(String,Boolean)->Unit,onDismiss:()->Unit) { var name by remember { mutableStateOf(existing?.name?:"") }; var active by remember { mutableStateOf(existing?.active?:true) }; AlertDialog(onDismissRequest=onDismiss,title={Text(if(existing==null) "Add Product" else "Edit Product")},text={Column { OutlinedTextField(name,{name=it},label={Text("Product name")},singleLine=true); if(existing!=null) Row(verticalAlignment=Alignment.CenterVertically) { Checkbox(active,{active=it}); Text("Available in catalogue") } }},confirmButton={TextButton(onClick={onSave(name,active)},enabled=name.isNotBlank()){Text("Save")}},dismissButton={TextButton(onClick=onDismiss){Text("Cancel")}}) }
-@Composable private fun WeekDialog(products:List<Product>,onSave:(String,String,List<Long>)->Unit,onDismiss:()->Unit) { var start by remember { mutableStateOf(SimpleDateFormat("dd MMM yyyy",Locale.getDefault()).format(Date())) }; var end by remember { mutableStateOf("") }; val chosen= remember { mutableStateListOf<Long>() }; AlertDialog(onDismissRequest=onDismiss,title={Text("Start New Week")},text={Column(verticalArrangement=Arrangement.spacedBy(6.dp)) { OutlinedTextField(start,{start=it},label={Text("Start date")},singleLine=true); OutlinedTextField(end,{end=it},label={Text("End date")},singleLine=true); Text("Select the products offered this week",fontWeight=FontWeight.SemiBold); if(products.isEmpty()) Text("Add products in Product List first",color=Toast) else products.forEach { p-> Row(verticalAlignment=Alignment.CenterVertically) { Checkbox(chosen.contains(p.id),{if(it) chosen.add(p.id) else chosen.remove(p.id)}); Text(p.name) } } }},confirmButton={TextButton(onClick={onSave(start,end,chosen.toList())},enabled=start.isNotBlank()&&end.isNotBlank()&&chosen.isNotEmpty()){Text("Create Week")}},dismissButton={TextButton(onClick=onDismiss){Text("Cancel")}}) }
+@Composable
+private fun WeekDialog(
+    products: List<Product>,
+    onSave: (String, String, List<Long>) -> Unit,
+    onDismiss: () -> Unit
+) {
+    var start by remember {
+        mutableStateOf(
+            SimpleDateFormat("dd MMM yyyy", Locale.getDefault()).format(Date())
+        )
+    }
+    var end by remember { mutableStateOf("") }
+    val chosen = remember { mutableStateListOf<Long>() }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Start New Week") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                OutlinedTextField(
+                    value = start,
+                    onValueChange = { start = it },
+                    label = { Text("Start date") },
+                    singleLine = true
+                )
+                OutlinedTextField(
+                    value = end,
+                    onValueChange = { end = it },
+                    label = { Text("End date") },
+                    singleLine = true
+                )
+
+                Text(
+                    "Select the products offered this week",
+                    fontWeight = FontWeight.SemiBold
+                )
+
+                if (products.isEmpty()) {
+                    Text("Add products in Product List first", color = Toast)
+                } else {
+                    products.forEach { product ->
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Checkbox(
+                                checked = chosen.contains(product.id),
+                                onCheckedChange = { checked ->
+                                    if (checked) {
+                                        chosen.add(product.id)
+                                    } else {
+                                        chosen.remove(product.id)
+                                    }
+                                }
+                            )
+                            Text(product.name)
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = { onSave(start, end, chosen.toList()) },
+                enabled = start.isNotBlank() &&
+                    end.isNotBlank() &&
+                    chosen.isNotEmpty()
+            ) {
+                Text("Create Week")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Cancel")
+            }
+        }
+    )
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable private fun OrderDialog(customers:List<Customer>,products:List<Product>,existing:OrderRow?,initial:Map<Long,Pair<String,Int>>,onSave:(Long,Boolean,Map<Long,Pair<String,Int>>)->Unit,onDismiss:()->Unit) {
